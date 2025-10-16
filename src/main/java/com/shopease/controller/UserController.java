@@ -1,6 +1,5 @@
 package com.shopease.controller;
 
-import com.shopease.exception.BadRequestException;
 import com.shopease.exception.ResourceNotFoundException;
 import com.shopease.model.User;
 import com.shopease.repository.UserRepository;
@@ -10,8 +9,6 @@ import com.shopease.dto.LoginRequest;
 import com.shopease.dto.LoginResponse;
 import java.util.List;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -21,7 +18,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/users")
+@RequestMapping("/api/auth")
 @CrossOrigin(origins = "*")
 public class UserController {
 
@@ -53,19 +50,28 @@ public class UserController {
     @PostMapping("/login")
     public ResponseEntity<?> loginUser(@RequestBody LoginRequest loginRequest) {
         try {
-            // Authenticate using email and password
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword())
+                new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword())
             );
 
-            // Find user by email from DB
+            // Principal holds authorities from CustomUserDetailsService
+            var principal = (org.springframework.security.core.userdetails.User) authentication.getPrincipal();
+            var authorities = principal.getAuthorities()
+                .stream()
+                .map(a -> a.getAuthority())
+                .toList();
+
+            // Load full user for response
             User user = userRepository.findByEmail(loginRequest.getEmail())
                     .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-            // Generate JWT token
-            String token = jwtUtil.generateToken(user.getEmail());
+            // Put authorities into JWT claims
+            java.util.Map<String, Object> claims = new java.util.HashMap<>();
+            claims.put("authorities", authorities);
 
-            // Return all fields needed for frontend display
+            // Generate JWT with claims
+            String token = jwtUtil.generateToken(user.getEmail(), claims);
+
             LoginResponse response = new LoginResponse(
                     token,
                     user.getUsername(),
@@ -81,4 +87,5 @@ public class UserController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid email or password");
         }
     }
+
 }
